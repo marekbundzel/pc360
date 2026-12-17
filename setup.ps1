@@ -30,7 +30,8 @@ $ProgressPreference = "SilentlyContinue"   # Invoke-WebRequest is very slow with
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $Repo = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Conda = Join-Path $Tools "miniforge3\Scripts\conda.exe"
-$EnvPy = Join-Path $Tools "miniforge3\envs\pc360\python.exe"
+$EnvDir = Join-Path $Tools "miniforge3\envs\pc360"
+$EnvPy = Join-Path $EnvDir "python.exe"
 $ColmapExe = Join-Path $Tools "colmap\bin\colmap.exe"
 $VocabName = "vocab_tree_faiss_flickr100K_words256K.bin"
 $Vocab = Join-Path $Tools "colmap\vocab\$VocabName"
@@ -77,7 +78,8 @@ Write-Step "conda environment pc360 (environment.yml)"
 if (Test-Path $EnvPy) { Write-Host "   found: $EnvPy"; $status.env = "ok" }
 elseif (-not (Test-Path $Conda)) { Write-Host "   needs Miniforge first"; $status.env = "missing" }
 elseif (Confirm-Step "Create the env from environment.yml (Python 3.11, NumPy, OpenCV, Open3D, telemetry-parser; ~1.5 GB download).") {
-    & $Conda env create -f (Join-Path $Repo "environment.yml")
+    # -p, not -n: for a just-me install conda may put a named env in ~/.conda/envs
+    & $Conda env create -p $EnvDir -f (Join-Path $Repo "environment.yml")
     $status.env = $(if (Test-Path $EnvPy) { "installed" } else { "FAILED" })
 } else { $status.env = "missing" }
 
@@ -87,7 +89,7 @@ if ($WithTorch -or $CheckOnly) {
     if (Test-Path $EnvPy) { & $EnvPy -c "import torch" 2>$null; $hasTorch = ($LASTEXITCODE -eq 0) }
     if ($hasTorch) { Write-Host "   found"; $status.torch = "ok" }
     elseif ($WithTorch -and (Test-Path $EnvPy) -and (Confirm-Step "Install pytorch 2.15.0 + torchvision 0.29.2 from conda-forge into pc360 (~3 GB, CUDA build if a GPU is present).")) {
-        & $Conda install -y -n pc360 -c conda-forge pytorch=2.15.0 torchvision=0.29.2
+        & $Conda install -y -p $EnvDir -c conda-forge --override-channels pytorch=2.15.0 torchvision=0.29.2
         $status.torch = "installed"
     } else { $status.torch = "not installed (optional)" }
 }
@@ -140,7 +142,8 @@ elseif (Confirm-Step "Install FFmpeg with 'winget install Gyan.FFmpeg' (~100 MB,
 Write-Step "Smoke test"
 if ((Test-Path $EnvPy) -and -not $CheckOnly -and (Confirm-Step "Run the test suite (a few minutes; needs FFmpeg and COLMAP).")) {
     $env:PYTHONPATH = Join-Path $Repo "src"; $env:MKL_THREADING_LAYER = "TBB"
-    Push-Location $Repo; & $EnvPy -m pytest -q; Pop-Location
+    if (Test-Path $ColmapExe) { $env:PC360_COLMAP = $ColmapExe }   # the COLMAP this script manages, not another one on PATH
+    Push-Location $Repo; & $EnvPy -m pytest -q; $status.tests = $(if ($LASTEXITCODE -eq 0) { "passed" } else { "FAILED (exit $LASTEXITCODE)" }); Pop-Location
 }
 
 Write-Step "Summary"

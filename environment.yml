@@ -4,6 +4,7 @@
 name: pc360
 channels:
   - conda-forge
+  - nodefaults            # ignore a "defaults" channel from the user's .condarc
 dependencies:
   - python=3.11
   - numpy=2.4.6

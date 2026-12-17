@@ -55,6 +55,11 @@ def colmap_exe() -> str:
     for c in (os.environ.get("PC360_COLMAP"), shutil.which("colmap"),
               str(Path.home() / "Tools" / "colmap" / "bin" / "colmap.exe")):
         if c and Path(c).exists():
+            # bin\colmap.exe needs the Qt plugins next to bin\ (COLMAP.bat sets this; the CPU build opens an OpenGL
+            # context for SIFT and shows a "no Qt platform plugin" dialog without it)
+            plugins = Path(c).resolve().parent.parent / "plugins"
+            if plugins.is_dir() and "QT_PLUGIN_PATH" not in os.environ:
+                os.environ["QT_PLUGIN_PATH"] = str(plugins)
             return c
     raise FileNotFoundError("COLMAP not found (set PC360_COLMAP or put colmap on PATH)")
 
