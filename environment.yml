@@ -1,0 +1,17 @@
+# Conda environment for pc360 (versions as used and tested, December 2026).
+# Create: conda env create -f environment.yml      (setup.ps1 does this for you)
+# Optional PyTorch (person masking + fly-through video rendering, ~3 GB more): conda install -n pc360 -c conda-forge pytorch=2.15.0 torchvision=0.29.2
+name: pc360
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - numpy=2.4.6
+  - opencv=5.1.0          # cv2: frame filtering, remapping, images
+  - pillow=13.0.0
+  - tbb                   # MKL threading layer (pc360 sets MKL_THREADING_LAYER=TBB; Intel OpenMP crashed on Windows)
+  - pytest=9.2.0
+  - pip
+  - pip:
+      - open3d==0.20.0            # MIT: outlier removal, voxel downsampling, Poisson meshes
+      - telemetry-parser==0.4.0   # MIT/Apache-2.0 (Gyroflow): IMU from Insta360 .insv files, for metric scale
