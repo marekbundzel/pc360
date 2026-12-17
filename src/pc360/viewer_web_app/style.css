@@ -1,0 +1,41 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #111; color: #ddd; font: 13px system-ui, "Segoe UI", sans-serif; overflow: hidden; }
+header { height: 40px; display: flex; align-items: center; gap: 14px; padding: 0 12px; background: #1c1c1c; border-bottom: 1px solid #333; }
+header select { background: #2a2a2a; color: #eee; border: 1px solid #444; padding: 3px 4px; max-width: 46vw; }
+header .spacer { flex: 1; }
+#clipinfo { color: #999; white-space: nowrap; }
+button { background: #2a2a2a; color: #eee; border: 1px solid #444; padding: 3px 9px; cursor: pointer; border-radius: 3px; }
+button:hover { background: #3a3a3a; }
+main { position: absolute; top: 40px; bottom: 0; left: 0; right: 0; display: flex; }
+#videopane { position: relative; flex: 0 0 62%; min-width: 200px; background: #000; }
+#mappane { position: relative; flex: 1; min-width: 200px; background: #222; }
+#divider { width: 6px; cursor: col-resize; background: #2a2a2a; }
+#divider:hover { background: #555; }
+canvas { display: block; width: 100%; height: 100%; }
+#pano { cursor: grab; }
+#pano.dragging { cursor: grabbing; }
+#map { cursor: crosshair; }
+#controls { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+  background: linear-gradient(transparent, rgba(0,0,0,.75)); }
+#controls #seek { flex: 1; }
+#controls select { background: #2a2a2a; color: #eee; border: 1px solid #444; }
+#time { font-variant-numeric: tabular-nums; min-width: 92px; }
+#play { width: 36px; }
+#loading { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #aaa; font-size: 16px; display: none; }
+#mapinfo { position: absolute; left: 8px; bottom: 8px; background: rgba(0,0,0,.6); padding: 4px 7px; border-radius: 3px;
+  font-variant-numeric: tabular-nums; pointer-events: none; white-space: pre; }
+#attrib { position: absolute; right: 6px; bottom: 4px; font-size: 11px; color: #ccc; text-shadow: 0 0 3px #000; pointer-events: none; }
+#popup { position: absolute; background: #1e1e1e; border: 1px solid #555; border-radius: 4px; padding: 4px 0; min-width: 260px;
+  max-width: 90%; box-shadow: 0 4px 16px rgba(0,0,0,.6); z-index: 5; }
+#popup div.item { padding: 5px 12px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#popup div.item:hover { background: #333; }
+#popup div.title { padding: 3px 12px 5px; color: #999; font-size: 12px; border-bottom: 1px solid #333; }
+#popup span.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 7px; }
+#help { position: absolute; top: 60px; left: 50%; transform: translateX(-50%); width: min(620px, 92vw); background: #1e1e1e;
+  border: 1px solid #555; border-radius: 6px; padding: 6px 18px 14px; z-index: 10; box-shadow: 0 6px 24px rgba(0,0,0,.7); line-height: 1.45; }
+video { display: none; }
+#yt, #videopane iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+/* YouTube embeds do not let you drag a 360 video: this layer does it through the API; top bar and bottom controls stay free */
+#grab { position: absolute; left: 0; right: 0; top: 64px; bottom: 84px; z-index: 2; cursor: grab; touch-action: none; }
+#grab.on { cursor: grabbing; }
+#note { position: absolute; left: 8px; top: 8px; background: rgba(0,0,0,.6); padding: 3px 7px; border-radius: 3px; font-size: 12px; pointer-events: none; }

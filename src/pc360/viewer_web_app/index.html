@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>{{TITLE}}</title>
+</head>
+<body>
+<header>
+  <label>Clip <select id="clip"></select></label>
+  <span id="clipinfo"></span>
+  <span class="spacer"></span>
+  <label>Map <select id="layer"></select></label>
+  <label title="Turn the view to face the direction of travel (L); dragging the video turns it off"><input type="checkbox" id="lookahead"> Look ahead</label>
+  <label title="Keep the map centred on the camera (F)"><input type="checkbox" id="follow" checked> Follow</label>
+  <label title="Show the trails of all clips"><input type="checkbox" id="alltrails" checked> All trails</label>
+  <button id="resetview" title="Look to the video's front (R)">⟲ view</button>
+  <button id="helpbtn" title="Help">?</button>
+</header>
+<main>
+  <section id="videopane"><div id="yt"></div><div id="grab" title="Drag to look around, click to play/pause, wheel to zoom"></div></section>
+  <div id="divider" title="Drag to resize"></div>
+  <section id="mappane">
+    <canvas id="map"></canvas>
+    <div id="mapinfo"></div>
+    <div id="popup" hidden></div>
+  </section>
+</main>
+<div id="help" hidden>
+  <h3>{{TITLE}}</h3>
+  <p><b>Video:</b> the 360 videos play from YouTube. Drag the video to look around, click it to play or pause, wheel (or pinch) to zoom;
+     the player's bar at the bottom seeks, and its buttons set quality, speed and full screen. Look ahead (L) turns the view to the direction of travel, R looks to the video's front.</p>
+  <p><b>Map:</b> drag to pan, wheel to zoom (trackpad: two-finger swipe pans, pinch zooms), click a trail to jump the video
+     there. If several clips (or several passes of one clip) go through that spot, pick one from the list. F toggles follow,
+     Home fits the whole cave.</p>
+  <p>The red dot is the camera, the yellow wedge is the direction you are looking. Orange: this clip's trail. Positions come
+     from a 3D reconstruction of the videos, in metres from the entrance (north up).</p>
+  <button id="helpclose">Close</button>
+</div>
+<script>
+// GitLab Pages lets browsers cache every file (this page too) for 10 min, so the current version is read uncached
+// and the stylesheet and script are loaded under that version tag.
+(function () {
+  function load(v) {
+    window.ASSET_V = v;
+    var l = document.createElement("link"); l.rel = "stylesheet"; l.href = "style.css?v=" + v; document.head.appendChild(l);
+    var s = document.createElement("script"); s.src = "app.js?v=" + v; document.body.appendChild(s);
+  }
+  fetch("version.txt", { cache: "no-store" }).then(function (r) { return r.text(); })
+    .then(function (v) { load(v.trim()); }, function () { load(String(Date.now())); });
+})();
+</script>
+</body>
+</html>

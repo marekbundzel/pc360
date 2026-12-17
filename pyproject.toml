@@ -1,0 +1,10 @@
+[project]
+name = "pc360"
+version = "0.1.0"
+description = "360 video to merged point cloud"
+requires-python = ">=3.11"
+dependencies = ["numpy", "opencv-python"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

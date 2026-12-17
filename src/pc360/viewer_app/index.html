@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cave 360 viewer</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <label>Clip <select id="clip"></select></label>
+  <span id="clipinfo"></span>
+  <span class="spacer"></span>
+  <label>Map <select id="layer"></select></label>
+  <label title="Turn the view to face the direction of travel (L); dragging the video turns it off"><input type="checkbox" id="lookahead"> Look ahead</label>
+  <label title="Keep the map centred on the camera (F)"><input type="checkbox" id="follow" checked> Follow</label>
+  <label title="Show the trails of all clips"><input type="checkbox" id="alltrails" checked> All trails</label>
+  <button id="helpbtn" title="Keys and mouse">?</button>
+</header>
+<main>
+  <section id="videopane">
+    <canvas id="pano"></canvas>
+    <div id="loading">Loading video…</div>
+    <div id="controls">
+      <button id="play" title="Play / pause (Space)">▶</button>
+      <span id="time">0:00 / 0:00</span>
+      <input type="range" id="seek" min="0" max="1" step="0.01" value="0">
+      <select id="speed" title="Playback speed">
+        <option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option>
+        <option value="2">2×</option><option value="4">4×</option>
+      </select>
+      <button id="resetview" title="Look forward again (R)">⟲ view</button>
+      <button id="mute" title="Sound on/off (M)">🔇</button>
+    </div>
+  </section>
+  <div id="divider" title="Drag to resize"></div>
+  <section id="mappane">
+    <canvas id="map"></canvas>
+    <div id="mapinfo"></div>
+    <div id="attrib"></div>
+    <div id="popup" hidden></div>
+  </section>
+</main>
+<div id="help" hidden>
+  <h3>Cave 360 viewer</h3>
+  <p><b>Video:</b> drag to look around, mouse wheel to zoom (trackpad: two-finger swipe looks around, pinch zooms).
+     Space play/pause, ←/→ 5 s back/forward (Shift: 30 s), , and . step one frame when paused,
+     R look to the video's front, L look ahead (view follows the direction of travel), M sound.
+     The videos were exported with a locked heading, so their front keeps one compass direction for the whole clip.</p>
+  <p><b>Map:</b> drag to pan, wheel to zoom (trackpad: two-finger swipe pans, pinch zooms), click a trail to jump the video there. If several clips (or several
+     passes of one clip) go through that spot, pick one from the list. F toggles follow, Home fits the whole cave.</p>
+  <p>The red dot is the camera, the yellow wedge is the direction you are looking. Orange: this clip's trail.
+     Positions come from the reconstruction, georeferenced to the map (UTM 16N, grid north up).</p>
+  <button id="helpclose">Close</button>
+</div>
+<video id="video" playsinline preload="auto" muted></video>
+<script src="app.js"></script>
+</body>
+</html>
