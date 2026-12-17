@@ -1,0 +1,39 @@
+# One record per cave, kept next to the workspace (data/work/<ws>/project.yaml) and updated after every step.
+# Nothing in pc360 reads it: it is the memory of the project for the next person or AI session.
+# Keep the real location OUT of any copy you share (no coordinates, CRS, cave or town names).
+cave: "Cave B"                    # neutral name in shared copies
+workspace: data/work/caveb
+clips_dir: data/clips/caveb
+insv_dir: data/clips/caveb/INSV
+capture:
+  date: YYYY-MM-DD
+  camera: Insta360 X5, exported equirectangular MP4, direction lock + horizon level on
+  notes: one pass in, 13 clips; long pauses between clips 05-06 (24 min) and 06-07 (47 min)
+clips:
+  - {file: "01.mp4", insv: VID_..._001.insv, offset_s: 0, start: entrance}
+  - {file: "02.mp4", insv: VID_..._002.insv, offset_s: 0}
+runs:
+  - step: pipeline
+    cmd: python -m pc360.pipeline --clips data/clips/caveb --work data/work/caveb --chain 30
+    hours: 21.9
+    result: one model, 37,472 images, 1.03 px; 16 breaks (imu_warp --chain)
+  - step: densify
+    spec: joins_2026-12-10.json
+    hours: 13.8
+    result: 46,984 images; 14 breaks left
+  - step: piece_warp
+    bridges: {"02=03": gap0203, "06=07": gap0607z}
+    result: 1 component, trail 603 m, extent 190 x 143 x 14 m
+breaks:
+  - {where: "clip 13 end", status: unresolved, note: "heads ~30 m off the sketch; needs a compass on site"}
+bridges:
+  gap0203: {layout: ring, sides: "02 last 20 s / 03 first 20 s", joined: true}
+  gap0607z: {layout: aimed, landmark: "pale stone", fov: {a: 75, b: 45}, options: [clahe, affine, guided], joined: true}
+outputs:
+  sparse_metric: exports/metric_0/pieces.ply
+  dense: exports/metric_0/dense_pieces.ply   # 14.3 M points at 2 cm
+  video: exports/caveb_dense_full_v2.mp4
+checks:
+  map_fit: {scale: 1.00, trails_inside: 0.65, mean_outside_m: 0.44}
+open_questions:
+  - clip 13 end direction

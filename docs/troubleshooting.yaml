@@ -1,0 +1,112 @@
+# Symptom -> cause -> fix, for people and AI agents. Each entry: id, symptom (what you see), check (how to confirm),
+# cause, fix (ordered, cheapest first), evidence (what happened in our caves). Details: docs/playbook.md.
+
+- id: run-silent-for-hours
+  symptom: pipeline.log shows nothing new for hours
+  check: Get-Content data/work/<ws>/logs/<step>.log -Wait   (vocab matching and the global mapper log there)
+  cause: long COLMAP steps write only to their own log; the last mapper phase can run single-core for hours
+  fix: ["wait; check the step log and CPU use before killing anything"]
+  evidence: vocab match 4-7 h, global mapper 3-11 h, final retriangulation 3.7 h single-core
+
+- id: several-models
+  symptom: COLMAP output has sparse/0, sparse/1, ... instead of one model
+  check: reports/reconstruct.json images_per_video per model; which clips sit in which model
+  cause: a stretch nobody filmed twice, or frames dropped there (fogged lens, blur filter, fast crawl)
+  fix:
+    - densify the time ranges at the break (more fps, blur filter off) + links between clip ends (pc360.densify)
+    - add clips that cover the gap (pc360.add_videos)
+    - bridge model (pc360.bridge) and join_halves / piece_warp
+  evidence: Cave A first run gave 3 models; densify made it 1 model
+
+- id: halves-placed-arbitrarily
+  symptom: one model, but two parts overlap, cross, or point the wrong way; the route has a jump
+  check: imu_warp --chain lists breaks; topview shows trail jumps; matched frames lie hundreds of steps apart
+  cause: only a few weak cross-links (15-22 inliers); the global mapper does not honour them
+  fix:
+    - split into groups (imu_warp --group) and join them through a bridge model (join_halves)
+  evidence: Cave A west/east halves; 10 weak pairs; fixed with a ceiling-view bridge, ends 4.2 m apart
+
+- id: in-clip-break
+  symptom: imu_warp --chain reports a break inside one clip; IMU scale jumps between the pieces
+  check: the break time; what the video shows there (crawl, close rock, dark)
+  cause: tracking loss, not a recording stop
+  fix:
+    - densify that time range at 6 fps without blur filter, rerun the mapper
+    - piece_warp (rotation from the heading-locked camera on both sides, offset = velocity x gap time)
+  evidence: Cave B had 16 breaks; densify left 14 (mostly short); piece_warp joined the rest; ~0.4 m error for a 3 s gap
+
+- id: clip-junction-not-joined
+  symptom: the end of clip A and the start of clip B are not connected (or only weakly)
+  check: did clip B start where A ended, with overlap? time between the recordings
+  cause: no overlap between the clips (B started where A stopped), or a long pause with changed lighting
+  fix:
+    - pc360.bridge ring layout (49 views/frame, 1 fps, 20 s each side)
+    - if the sides end in separate models - aimed views at one shared landmark, --clahe, --affine --guided
+    - prevention - walk back a few steps before starting the next clip
+  evidence: Cave B 6 junction bridges; 4 joined with ring views, the hardest only with aimed views
+
+- id: scale-drift
+  symptom: one global scale factor gives wrong lengths in parts of the cave
+  check: pc360.imu_scale per clip m/unit and correlation
+  cause: monocular SfM scale drifts along long passages
+  fix: ["pc360.imu_warp (piecewise IMU scale along the trail)"]
+  evidence: Cave A 7-21 m/unit inside one model; after imu_warp the map fit gave scale 0.99
+
+- id: imu-match-fails
+  symptom: insv_match finds no original for a clip
+  check: is the original recording black, very long, or from another day?
+  cause: brightness correlation needs a matching .lrv preview
+  fix: ["set the pair by file name in insv_match.json if known; otherwise no IMU scale for that clip (it inherits from neighbours)"]
+  evidence: 3 Cave A clips set by name; the entrance clip had no original
+
+- id: mkl-crash
+  symptom: Python dies with 0xc06d007f on matrix products
+  cause: NumPy/MKL with Intel OpenMP threading on Windows
+  fix: ["set MKL_THREADING_LAYER=TBB before importing numpy (pc360/__init__.py does it; standalone scripts must too)"]
+
+- id: disk-full-during-add-videos
+  symptom: add_videos fails while rewriting the database
+  cause: SQLite WAL needs free space about the database size
+  fix: ["free disk (check before big steps); the run is resumable"]
+  evidence: filled C: at a 29 GB WAL
+
+- id: flythrough-jerky
+  symptom: the fly-through camera wobbles or zig-zags
+  cause: the camera is pulled toward the operator's raw trail to stay in line of sight
+  fix: ["flythrough --smooth 3 --gaze-smooth 6 (smooth path; camera may graze walls)"]
+  check: pc360.fly_check on <video>_path.npz (fraction of frames outside the cloud)
+  evidence: accel p50 15.7 -> 0.2 m/s2; frames outside the cloud 11.5 % -> 14.5 %
+
+- id: flythrough-outside-cloud
+  symptom: the camera sees out of the cave (black sky) in high chambers or shafts
+  cause: the cloud has no ceiling there (too far / dark for the camera)
+  fix: ["accept, or a lower camera; wire_mesh --fill-dist closes holes for wireframe videos"]
+
+- id: wireframe-holes
+  symptom: the wireframe video shows many holes
+  fix: ["wire_mesh --fill-dist 2 --clear 0.8 --clear-path <video>_path.npz --open x,y,zmin,r (keeps an entrance open)"]
+  evidence: frames with many escaping rays 30 % -> 3 %
+
+- id: georef-straight-edges
+  symptom: the georeferenced cloud is cut by straight lines
+  cause: georef --crop keeps the trail bounding box + N m (axis-aligned); real passages beyond it are cut
+  fix: ["larger --crop, or (better, not built) crop by distance to the trail"]
+
+- id: browser-video-will-not-seek
+  symptom: local viewer cannot play or seek the 8K originals
+  fix: ["make 4K H.264 proxies with a keyframe every 0.5 s (NVENC)"]
+
+- id: youtube-360-drag
+  symptom: dragging an embedded 360 YouTube video only pauses it
+  cause: the embed does not turn on drag
+  fix: ["own drag layer calling setSphericalProperties; YouTube yaw grows to the LEFT"]
+
+- id: open3d-offscreen-blank
+  symptom: Open3D OffscreenRenderer gives blank images
+  fix: ["use the PyTorch point splatting renderer in flythrough.py"]
+
+- id: unexplained-heading
+  symptom: one part of the route points in a different direction than the old map
+  cause: unknown - a rotation at an in-clip break, or an error in the old map
+  fix: ["a compass filmed on site (see playbook capture rules); until then, mark it as unresolved"]
+  evidence: Cave B, last clip end ~30 m off the sketch

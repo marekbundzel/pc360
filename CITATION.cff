@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use pc360 in published work, please cite it as below (a paper describing the method is in preparation)."
+title: "pc360: scaled 3D cave maps from 360-degree walk-through videos"
+type: software
+authors:
+  - family-names: Bundzel
+    given-names: Marek
+    orcid: "https://orcid.org/0000-0002-1319-1243"
+license: MIT
+version: 0.1.0
+date-released: 2026-12-17
+keywords: [photogrammetry, 360 video, cave survey, COLMAP, structure from motion, IMU scale, point cloud]
