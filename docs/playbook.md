@@ -100,7 +100,12 @@ Order of fixes, cheapest first:
 4. **In-clip break without a bridge**: `piece_warp` joins the pieces using the camera orientation on both sides
    (Studio exports are heading-locked: the camera frame drifts only ~0.2°/0.5°/0.9° over 1/3/7 s) and a
    displacement of mean velocity × gap time (tested on artificial gaps: ~0.4 m error for a 3 s gap).
-5. **Accept and document it.** One Cave B clip end still points ~30 m off the sketch; only a compass reading on
+5. **A short piece with a wrong scale.** Between two breaks inside one clip the mapper can make a piece of a few
+   seconds with its own scale, and the IMU windows (30-60 s) are too long to fix it (in Cave B a 5 s piece came out
+   six times too big and added 18 m). A visual-inertial odometry track of the same recording gives the scale of such
+   a piece: `piece_warp --orb <vid>=<trajectory.txt>` (see §11). Only pieces shorter than `--window` are changed
+   (`--orb-all-pieces` for all), and the offsets across that clip's gaps come from the track too.
+6. **Accept and document it.** One Cave B clip end still points ~30 m off the sketch; only a compass reading on
    site can decide which is right. Don't hide such things; mark them.
 
 What did **not** work: hoping that more cross-video matching or more mapper time joins parts that were never filmed
@@ -172,3 +177,22 @@ What worked well in our sessions:
 - Record each cave in a `project.yaml` (clips, original files, breaks, bridges, commands, results). It is how
   the next session (or the next person) knows what was already tried.
 - Disk: check free space before every big step; ask before deleting anything.
+
+## 11. Checking the result (optional tools)
+
+- **Map score of variants**: `pc360.ablation_score --work ... --map <map.tif> --ref-georef <georef json> --ref ref=<frames>
+  --variant <name>=<frames> ...` scores trails (share inside the map's passages, mean distance outside, at scale 1
+  and at the best scale). `imu_warp`/`piece_warp` take `--scale-mode window|global|none`, `--window`, `--no-points`
+  (trail only, ~1 min) for such tests. In our caves 30 s scale windows beat 60 s on one cave and tied on the other.
+- **Lidar score**: `pc360.lidar_prep --in scan.laz --out scan_2cm.ply` (PDAL, thins to 2 cm, prints CRS and bounds),
+  `pc360.lidar_score prepare --work ...` once, then `pc360.lidar_score score --work ... --lidar scan_2cm.ply
+  --init-georef <georef json> --ref ... --variant ...` (ICP, then cloud-to-lidar distances per 20 m of route,
+  completeness). A scan in a local frame (not the georef's CRS) needs `--init` or the FPFH fallback.
+- **IMU check**: `pc360.calib_gyro` compares the gyro of an .insv recording with the rotation seen in its raw fisheye
+  frames: IMU-to-lens rotation, gyro scale and the time offset (measure it per recording; ours were -8 to -19 ms).
+- **Visual-inertial baseline**: `pc360.orbslam_export --insv <f> --calib <calib json> --start s --dur s
+  --time-offset <calib_gyro offset> --out <dir>` writes one raw lens of an .insv as a EuRoC dataset (960 px,
+  CLAHE) with its IMU and a Kannala-Brandt camera file, for ORB-SLAM3 (mono-inertial). ORB-SLAM3 is GPLv3: install
+  and run it yourself as a separate program; pc360 only reads its trajectory text file and never links or ships it.
+  On our clips it tracked 89-96 % of the frames with one map per clip and agreed with our scale within 1-6 %,
+  but it cannot join clips, so it does not replace the SfM model; it helps where a piece is too short for the IMU scale.

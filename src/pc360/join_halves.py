@@ -146,12 +146,17 @@ def main(argv: list[str] | None = None) -> int:
     resid_B = np.linalg.norm(mB @ Rz.T + t - target, axis=1)
     gap = float(np.min(np.linalg.norm(mA[:, None] - target[None], axis=2)))
 
-    P0, c0 = read_ply(mdir / f"{a.base}.ply")
-    P1, c1 = read_ply(mdir / f"{a.move}.ply")
     T0, _ = read_ply(mdir / f"{a.base}_trail.ply")
     T1, _ = read_ply(mdir / f"{a.move}_trail.ply")
-    P1, T1 = P1 @ Rz.T + t, T1 @ Rz.T + t
-    write_ply(mdir / f"{a.out}.ply", np.vstack([P0, P1]), np.vstack([c0, c1]))
+    T1 = T1 @ Rz.T + t
+    has_pts = (mdir / f"{a.base}.ply").exists() and (mdir / f"{a.move}.ply").exists()
+    if has_pts:   # imu_warp --no-points runs (ablations) have trails only
+        P0, c0 = read_ply(mdir / f"{a.base}.ply")
+        P1, c1 = read_ply(mdir / f"{a.move}.ply")
+        P1 = P1 @ Rz.T + t
+        write_ply(mdir / f"{a.out}.ply", np.vstack([P0, P1]), np.vstack([c0, c1]))
+    else:
+        P0, P1 = T0, T1
     write_ply(mdir / f"{a.out}_trail.ply", np.vstack([T0, T1]),
               np.vstack([np.tile([[230, 40, 40]], (len(T0), 1)), np.tile([[40, 90, 230]], (len(T1), 1))]).astype(np.uint8))
     allT = np.vstack([T0, T1])

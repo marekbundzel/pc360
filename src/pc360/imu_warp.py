@@ -50,15 +50,16 @@ def window_scales(frames: dict, fps: float, offset: int, t_imu, acc, window=60.0
     return np.array(out).reshape(-1, 3)
 
 
-def cg_solve(n, ei, ej, w, rhs, anchor, iters=20000, tol=1e-12, x0=None):
+def cg_solve(n, ei, ej, w, rhs, anchor, iters=20000, tol=1e-12, x0=None, precond=True, info=None):
     """Solve min sum w (x_j - x_i - d)^2 with x[anchor] fixed: Laplacian system via Jacobi-preconditioned CG.
 
     Long chains are badly conditioned (~n^2), so plain CG stops early with a smoothed-out trail;
     start from x0 (e.g. the trail integrated along each clip) and stop on the relative residual.
+    precond=False gives plain CG (ablation); `info` (dict) receives iterations and the final relative residual.
     """
     deg = np.bincount(ei, w, n) + np.bincount(ej, w, n)
     deg[anchor] += 1e6
-    inv = 1.0 / deg
+    inv = 1.0 / deg if precond else np.ones(n)
 
     def L(x):
         y = deg[:, None] * x
@@ -72,7 +73,8 @@ def cg_solve(n, ei, ej, w, rhs, anchor, iters=20000, tol=1e-12, x0=None):
     p = z.copy()
     rz = (r * z).sum(0)
     stop = tol * max((rhs * rhs).sum(), 1e-300)
-    for _ in range(iters):
+    it = 0
+    for it in range(iters):
         if (r * r).sum() < stop:
             break
         Ap = L(p)
@@ -83,7 +85,21 @@ def cg_solve(n, ei, ej, w, rhs, anchor, iters=20000, tol=1e-12, x0=None):
         rzn = (r * z).sum(0)
         p = z + (rzn / np.maximum(rz, 1e-300)) * p
         rz = rzn
+    if info is not None:
+        info.update(iterations=int(it), rel_residual=float(np.sqrt((r * r).sum() / max((rhs * rhs).sum(), 1e-300))))
     return x
+
+
+def apply_scale_mode(S: np.ndarray, mode: str, value: float | None = None) -> np.ndarray:
+    """Ablation: 'window' keeps the per-frame IMU scale, 'global' uses its median everywhere, 'none' = model units;
+    a given value overrides all."""
+    if value is not None:
+        return np.full_like(S, value)
+    if mode == "global":
+        return np.full_like(S, np.median(S))
+    if mode == "none":
+        return np.ones_like(S)
+    return S
 
 
 def dominant_frames(points_bin: Path, image_frame: np.ndarray, min_track=2):
@@ -161,8 +177,12 @@ def drop_detours(fr: dict, step: float, jump=20.0, max_len=80, ratio=3.0, min_tr
 
 def warp_group(work: Path, model: str, name: str, vids: list[str], frames_all: dict, match: dict,
                insv_dir: Path, window: float, link_steps: float, chain: bool = False,
-               break_steps: float = 20.0, break_weight: float = 0.01) -> dict:
-    rep = {"group": name, "clips": {}, "dropped_frames": {}}
+               break_steps: float = 20.0, break_weight: float = 0.01, scale_mode: str = "window",
+               precond: bool = True, x0_mode: str = "clip", out_name: str | None = None,
+               points: bool = True, scale_value: float | None = None) -> dict:
+    out_name = out_name or name
+    rep = {"group": name, "clips": {}, "dropped_frames": {}, "scale_mode": scale_mode,
+           "precond": precond, "x0": x0_mode}
     # --- drop frames the mapper put off the route
     st = []
     for vid in vids:
@@ -212,6 +232,7 @@ def warp_group(work: Path, model: str, name: str, vids: list[str], frames_all: d
     if np.all(np.isnan(S)):
         raise RuntimeError(f"group {name}: no clip has usable IMU data")
     S[np.isnan(S)] = np.nanmedian(S)
+    S = apply_scale_mode(S, scale_mode, scale_value)
 
     # --- edges: consecutive frames per clip (+ clip ends if chained) + nearby frames of other clips
     ei, ej = [], []
@@ -257,7 +278,11 @@ def warp_group(work: Path, model: str, name: str, vids: list[str], frames_all: d
         sd = ((S[idx[1:]] + S[idx[:-1]]) / 2)[:, None] * np.diff(C[idx], axis=0)
         sd[np.linalg.norm(np.diff(C[idx], axis=0), axis=1) > break_steps * med_step] = 0
         x0[idx] = x0[idx[0]] + np.r_[np.zeros((1, 3)), np.cumsum(sd, 0)]
-    Cm = cg_solve(len(C), ei, ej, w, rhs, 0, x0=x0)
+    if x0_mode == "zero":
+        x0 = np.zeros_like(x0)
+    cg = {}
+    Cm = cg_solve(len(C), ei, ej, w, rhs, 0, x0=x0, precond=precond, info=cg)
+    rep["cg"] = cg
     Cm -= Cm[0]
     resid = np.linalg.norm(Cm[ej] - Cm[ei] - d, axis=1)[~brk]
 
@@ -265,13 +290,14 @@ def warp_group(work: Path, model: str, name: str, vids: list[str], frames_all: d
     key_to_idx = {k: i for i, k in enumerate(keys)}
     sp = work / "sparse" / model
     img_fr = image_frame_index(sp / "images.bin", key_to_idx)
-    xyz, rgb, f = dominant_frames(sp / "points3D.bin", img_fr)
-    P = Cm[f] + S[f, None] * (xyz @ R.T - C[f])
-
     out = work / "exports" / f"metric_{model}"
-    write_ply(out / f"{name}.ply", P, rgb)
-    write_ply(out / f"{name}_trail.ply", Cm, np.array([PALETTE[c % len(PALETTE)] for c in clip_of], np.uint8))
-    np.savez(out / f"{name}_frames.npz", vid=np.array([k[0] for k in keys]), frame=np.array([k[1] for k in keys]),
+    P = np.zeros((0, 3))
+    if points:
+        xyz, rgb, f = dominant_frames(sp / "points3D.bin", img_fr)
+        P = Cm[f] + S[f, None] * (xyz @ R.T - C[f])
+        write_ply(out / f"{out_name}.ply", P, rgb)
+    write_ply(out / f"{out_name}_trail.ply", Cm, np.array([PALETTE[c % len(PALETTE)] for c in clip_of], np.uint8))
+    np.savez(out / f"{out_name}_frames.npz", vid=np.array([k[0] for k in keys]), frame=np.array([k[1] for k in keys]),
              t=T, xyz=Cm, scale=S, clip=clip_of, model_xyz=C, level=R)
     # metric frame centres (join_halves); model_xyz = levelled model centres, so any model point p maps as
     # Cm[f] + S[f] * (R @ p - model_xyz[f])  (pc360.dense_merge)
@@ -284,7 +310,7 @@ def warp_group(work: Path, model: str, name: str, vids: list[str], frames_all: d
                edge_residual_m_median=float(np.median(resid)), edge_residual_m_p99=float(np.percentile(resid, 99)),
                level_rotation=R.tolist())
     (work / "reports").mkdir(exist_ok=True)
-    (work / "reports" / f"imu_warp_{name}.json").write_text(json.dumps(rep, indent=1), encoding="utf-8")
+    (work / "reports" / f"imu_warp_{out_name}.json").write_text(json.dumps(rep, indent=1), encoding="utf-8")
     return rep
 
 
@@ -300,6 +326,13 @@ def main(argv: list[str] | None = None) -> int:
                     help="cross-clip link radius in median frame steps")
     ap.add_argument("--chain", action="store_true",
                     help="clips are one pass in the given order: link each clip's end to the next start")
+    ap.add_argument("--scale-mode", choices=["window", "global", "none"], default="window",
+                    help="ablation: per-window IMU scale (default), one median scale, or none (model units)")
+    ap.add_argument("--scale-value", type=float, help="ablation: this one scale (m/unit) for every frame")
+    ap.add_argument("--plain-cg", action="store_true", help="ablation: CG without the Jacobi preconditioner")
+    ap.add_argument("--x0", choices=["clip", "zero"], default="clip", help="ablation: CG start")
+    ap.add_argument("--suffix", default="", help="appended to the output names (ablation runs)")
+    ap.add_argument("--no-points", action="store_true", help="trail and frames only, no point cloud (faster)")
     a = ap.parse_args(argv)
     match_list = json.loads((a.match or a.work / "insv_match.json").read_text(encoding="utf-8"))
     for m in match_list:  # older match files store one .insv as a string
@@ -312,7 +345,9 @@ def main(argv: list[str] | None = None) -> int:
         n, v = g.split("=", 1)
         groups[n] = [x for x in v.split(",") if x in frames]
     for n, vids in groups.items():
-        r = warp_group(a.work, a.model, n, vids, frames, match, a.insv, a.window, a.link_steps, a.chain)
+        r = warp_group(a.work, a.model, n, vids, frames, match, a.insv, a.window, a.link_steps, a.chain,
+                       scale_mode=a.scale_mode, precond=not a.plain_cg, x0_mode=a.x0, out_name=n + a.suffix,
+                       points=not a.no_points, scale_value=a.scale_value)
         print(f"{n}: {r['frames']} frames, {r['points']} points, scale {r['scale_min']:.2f}-{r['scale_max']:.2f}"
               f" m/unit, trail {r['trail_length_m']:.0f} m, extent {[round(x) for x in r['extent_m']]} m,"
               f" link residual median {r['edge_residual_m_median']:.3f} m, {r['cross_links']} cross links,"

@@ -11,6 +11,10 @@ twisted. Here every piece gets its own rotation first:
   (test on cut-out gaps: median error 0.15 m for 1 s, 0.4 m for 3 s, 0.85 m for 7 s).
 * Clip junctions with a bridge model (a small COLMAP model of the end of clip A and the start of clip B,
   images <a|b>_t<sec>_v<k>.jpg made by pc360.bridge): rotation and offset come from it.
+* --orb vid=<trajectory>: an ORB-SLAM3 mono-inertial track of the same recording (metric from its own IMU
+  fusion) sets the scale of the clip's pieces shorter than --window and the offset across its in-clip gaps. Needed where the
+  mapper gives a short piece its own scale that the IMU windows cannot resolve (seen in a test cave: a 5 s piece between
+  two breaks ran at 4 m/s, i.e. ~18 m too long).
 * Other breaks keep a weak "same place" link; their components are only levelled on their own.
 
 Then, as imu_warp: local IMU scale per frame, least squares on frame-to-frame offsets, points follow
@@ -34,7 +38,7 @@ from pathlib import Path
 import numpy as np
 
 from .imu_scale import fit_clip, load_imu, qrot
-from .imu_warp import cg_solve, dominant_frames, drop_detours, image_frame_index, window_scales
+from .imu_warp import apply_scale_mode, cg_solve, dominant_frames, drop_detours, image_frame_index, window_scales
 from .level import rotation_to_z
 from .preprocess import video_id_from_path
 from .split_export import PALETTE, write_ply
@@ -135,6 +139,21 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--link-steps", type=float, default=3.0)
     ap.add_argument("--break-steps", type=float, default=20.0)
     ap.add_argument("--out", default="pieces")
+    ap.add_argument("--scale-mode", choices=["window", "global", "none"], default="window",
+                    help="ablation: per-window IMU scale (default), one median scale, or none (model units)")
+    ap.add_argument("--scale-value", type=float, help="ablation: this one scale (m/unit) for every frame")
+    ap.add_argument("--scale-per-piece", action="store_true",
+                    help="fit the IMU scale windows separately in each piece of a clip (no window across a break)")
+    ap.add_argument("--no-inclip-join", action="store_true",
+                    help="ablation: in-clip breaks get only the weak 'same place' link (no heading-lock join)")
+    ap.add_argument("--plain-cg", action="store_true", help="ablation: CG without the Jacobi preconditioner")
+    ap.add_argument("--x0", choices=["clip", "zero"], default="clip", help="ablation: CG start")
+    ap.add_argument("--orb", action="append", default=[],
+                    help="vid=<ORB-SLAM3 EuRoC trajectory of that clip's recording>: per-piece scale and in-clip gap "
+                         "offsets from it (papers/ablation_scripts/orbslam_baseline.py)")
+    ap.add_argument("--orb-min-secs", type=float, default=1.5)
+    ap.add_argument("--orb-all-pieces", action="store_true", help="ORB scale also for pieces longer than --window")
+    ap.add_argument("--no-points", action="store_true", help="trail and frames only, no point cloud (faster)")
     a = ap.parse_args(argv)
     work = a.work
     match_list = json.loads((a.match or work / "insv_match.json").read_text(encoding="utf-8"))
@@ -144,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
             m["insv"] = [m["insv"]]
     frames = model_frames(work, a.model)
     vids = sorted(frames)
-    rep: dict = {"clips": {}, "dropped_frames": {}, "breaks": [], "bridges": {}}
+    rep: dict = {"clips": {}, "dropped_frames": {}, "breaks": [], "bridges": {}, "args": {k: str(v) for k, v in vars(a).items()}}
 
     # --- frames, off-route runs dropped (as imu_warp)
     st = [np.linalg.norm(np.diff(np.array([frames[v][k][0] for k in sorted(frames[v])]), axis=0), axis=1) for v in vids]
@@ -205,7 +224,7 @@ def main(argv: list[str] | None = None) -> int:
         info = {"from": f"{keys[i][0]} frame {keys[i][1]}", "to": f"{keys[j][0]} frame {keys[j][1]}",
                 "seconds": round(float(T[j] - T[i]), 2) if same_clip else None,
                 "model_gap_steps": round(float(steps[e] / med))}
-        if same_clip:
+        if same_clip and not a.no_inclip_join:
             A, B = side_frames(i, True), side_frames(j, False)
             Q = mean_rot(W[A]) @ mean_rot(W[B]).T            # world_from_eq same on both sides
             rel[(piece[i], piece[j])] = Q
@@ -242,7 +261,7 @@ def main(argv: list[str] | None = None) -> int:
                     info["joined_by"] = f"bridge ({len(ma)} + {len(mb)} frames)"
         else:
             extra.append(("weak", i, j))
-            info["joined_by"] = "weak (no bridge)"
+            info["joined_by"] = "weak (in-clip join off)" if same_clip else "weak (no bridge)"
         rep["breaks"].append(info)
 
     # BFS over pieces from the first frame's piece; G maps piece model coords -> common model coords
@@ -300,8 +319,70 @@ def main(argv: list[str] | None = None) -> int:
             if len(ws):
                 S[sel] = np.interp(T[sel], ws[:, 0], ws[:, 1])
                 info["windows"] = [[round(x, 1), round(y, 3), round(z, 2)] for x, y, z in ws]
+            if a.scale_per_piece:
+                # the mapper's scale can jump at a break, so a window must not straddle one: refit each
+                # in-clip segment (run of one piece) on its own; too short or poor fit -> keep the clip value
+                idx = np.flatnonzero(sel)
+                cuts = np.flatnonzero(np.diff(piece[idx]) != 0) + 1
+                segs = []
+                for sg in np.split(idx, cuts):
+                    sf = {keys[x][1]: (Cfit[x], np.array([0.0, 0.0, 1.0])) for x in sg}
+                    wsg = window_scales(sf, fps_of[vid], m["offset_frames"], t_imu, acc, a.window, a.window / 2) \
+                        if len(sg) >= 40 else np.zeros((0, 3))
+                    if len(wsg) == 0 and len(sg) >= 40:
+                        r = fit_clip(sf, fps_of[vid], m["offset_frames"], t_imu, acc, lags=[0.0])
+                        if r and r["corr"] >= 0.7 and r["scale_m_per_unit"] > 0:
+                            wsg = np.array([[T[sg].mean(), r["scale_m_per_unit"], r["corr"]]])
+                    if len(wsg):
+                        S[sg] = np.interp(T[sg], wsg[:, 0], wsg[:, 1])
+                    segs.append({"frames": int(len(sg)), "piece": int(piece[sg[0]]), "fitted": bool(len(wsg)),
+                                 "scale_median": round(float(np.nanmedian(S[sg])), 3) if np.any(~np.isnan(S[sg])) else None})
+                info["segments"] = segs
         rep["clips"][vid] = info
     S[np.isnan(S)] = np.nanmedian(S)
+    S = apply_scale_mode(S, a.scale_mode, a.scale_value)
+
+    # --- ORB-SLAM3 tracks: per-piece metric scale, rotation into the common frame for gap offsets
+    orb = {}
+    for spec in a.orb:
+        vid, path = spec.split("=", 1)
+        if vid not in vids:
+            continue
+        Tr = np.loadtxt(path, ndmin=2)
+        ot, oP = (Tr[:, 0] - 1e15) / 1e9, Tr[:, 1:4]
+        ci = vids.index(vid)
+        idx = np.flatnonzero(clip_of == ci)
+        cover = (T[idx] >= ot.min()) & (T[idx] <= ot.max())
+        Q = np.full((len(idx), 3), np.nan)
+        Q[cover] = np.stack([np.interp(T[idx][cover], ot, oP[:, k]) for k in range(3)], 1)
+        segs = []
+        cuts = np.flatnonzero(np.diff(piece[idx]) != 0) + 1
+        for sg, qg in zip(np.split(idx, cuts), np.split(Q, cuts)):
+            ok = ~np.isnan(qg[:, 0])
+            if ok.sum() < 2 or np.ptp(T[sg][ok]) < a.orb_min_secs:
+                segs.append({"frames": int(len(sg)), "piece": int(piece[sg[0]]), "orb_scale": None}); continue
+            A_, B_ = Cl[sg][ok], qg[ok]
+            a0, b0 = A_ - A_.mean(0), B_ - B_.mean(0)
+            k = float(np.sqrt((b0 ** 2).sum() / max((a0 ** 2).sum(), 1e-12)))   # metres per model unit
+            old = float(np.median(S[sg]))
+            used = a.orb_all_pieces or np.ptp(T[sg]) < a.window   # long pieces keep the drift-following IMU windows
+            if used:
+                S[sg] = k
+            segs.append({"frames": int(len(sg)), "piece": int(piece[sg[0]]), "seconds": round(float(np.ptp(T[sg])), 1),
+                         "imu_window_scale": round(old, 3), "orb_scale": round(k, 3), "orb_scale_used": bool(used)})
+        # common_from_orb rotation: Kabsch on the whole clip, each piece centred on its own
+        Ys, Qs = [], []
+        for sg, qg in zip(np.split(idx, cuts), np.split(Q, cuts)):
+            ok = ~np.isnan(qg[:, 0])
+            if ok.sum() >= 3:
+                Y = S[sg][ok, None] * Cl[sg][ok]
+                Ys.append(Y - Y.mean(0)); Qs.append(qg[ok] - qg[ok].mean(0))
+        H = np.concatenate(Qs).T @ np.concatenate(Ys)
+        U, _, Vt = np.linalg.svd(H)
+        D = np.diag([1, 1, np.sign(np.linalg.det(Vt.T @ U.T))])
+        Rco = Vt.T @ D @ U.T
+        orb[vid] = (ot, oP, Rco)
+        rep["clips"][vid]["orb_segments"] = segs
 
     # --- edges with metric offsets
     E_i, E_j, E_d, E_w = [], [], [], []
@@ -321,6 +402,17 @@ def main(argv: list[str] | None = None) -> int:
     for kind, i, j in extra:
         if kind == "imu":
             d = (vel(i, True) + vel(j, False)) / 2 * (T[j] - T[i])
+            ov = orb.get(keys[i][0])
+            if ov is not None and ov[0].min() <= T[i] and T[j] <= ov[0].max():
+                ot, oP, Rco = ov
+                q = lambda tt: np.array([np.interp(tt, ot, oP[:, k]) for k in range(3)])
+                d_orb = Rco @ (q(T[j]) - q(T[i]))
+                for b in rep["breaks"]:
+                    if b["from"] == f"{keys[i][0]} frame {keys[i][1]}":
+                        b["joined_by"] = "ORB-SLAM3 track"
+                        b["offset_velocity_m"] = [round(float(x), 2) for x in d]
+                        b["offset_orb_m"] = [round(float(x), 2) for x in d_orb]
+                d = d_orb
             E_i.append(i); E_j.append(j); E_d.append(d); E_w.append(1.0)
         elif kind == "weak":
             E_i.append(i); E_j.append(j); E_d.append(np.zeros(3)); E_w.append(0.01)
@@ -367,17 +459,23 @@ def main(argv: list[str] | None = None) -> int:
     x0 = np.zeros((n, 3))
     for u in range(1, n):
         x0[u] = x0[u - 1] + seq.get((u - 1, u), 0)
-    Cm = cg_solve(n, E_i, E_j, E_w, rhs, 0, x0=x0)
+    if a.x0 == "zero":
+        x0 = np.zeros_like(x0)
+    cg = {}
+    Cm = cg_solve(n, E_i, E_j, E_w, rhs, 0, x0=x0, precond=not a.plain_cg, info=cg)
+    rep["cg"] = cg
     Cm -= Cm[0]
     resid = np.linalg.norm(Cm[E_j] - Cm[E_i] - E_d, axis=1)
 
     # --- points
     sp = work / "sparse" / a.model
     img_fr = image_frame_index(sp / "images.bin", key_to_idx)
-    xyz, rgb, f = dominant_frames(sp / "points3D.bin", img_fr)
-    P = Cm[f] + S[f, None] * (np.einsum("nij,nj->ni", Rf[f], xyz) - Cl[f])
     out = work / "exports" / f"metric_{a.model}"
-    write_ply(out / f"{a.out}.ply", P, rgb)
+    P = np.zeros((0, 3))
+    if not a.no_points:
+        xyz, rgb, f = dominant_frames(sp / "points3D.bin", img_fr)
+        P = Cm[f] + S[f, None] * (np.einsum("nij,nj->ni", Rf[f], xyz) - Cl[f])
+        write_ply(out / f"{a.out}.ply", P, rgb)
     write_ply(out / f"{a.out}_trail.ply", Cm, np.array([PALETTE[c % len(PALETTE)] for c in clip_of], np.uint8))
     np.savez(out / f"{a.out}_frames.npz", vid=np.array([k[0] for k in keys]), frame=np.array([k[1] for k in keys]),
              t=T, xyz=Cm, scale=S, clip=clip_of, model_xyz=Cl, rot=Rf, piece=piece)
