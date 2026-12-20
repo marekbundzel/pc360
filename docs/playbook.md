@@ -38,6 +38,13 @@ Software cannot repair footage that never saw the place twice. Our corrected fie
 - **Light:** bright, even, moving with the camera. Wipe the lens; a fogged lens cost us 16 s of one clip.
 - **Keep the original camera files** (Insta360 .insv + .lrv). Exported MP4s have no IMU data, and the IMU is what
   gives metric scale. Note which original belongs to which exported clip, or let `insv_match` find it.
+- **Stop the camera from recording by itself.** Ours recorded three half-hour black files in a bag, most likely
+  started by charging from a power bank. That costs battery, card space (8K fills ~28 GB per hour) and heat, and
+  leaves confusing files next to the real clips. Before the trip: Power-off Charging = charge only, QuickCapture
+  off, voice control off; lock the screen before packing.
+- **Record 20-30 min with the camera still** once per trip (on a flat stone, lenses capped, not charging). It gives
+  the IMU noise (Allan variance) of that camera at cave temperature, for visual-inertial tools. Ours came from the
+  accidental recordings above.
 - **Two measured distances** (tape) visible on video are a cheap extra scale check.
 - Export from Insta360 Studio as equirectangular MP4 with direction lock / horizon levelling on (this is what the
   pipeline assumes: front fixed in the world, horizon level).
