@@ -1,0 +1,16 @@
+{
+  "title": "pc360: scaled 3D cave maps from 360-degree walk-through videos",
+  "upload_type": "software",
+  "description": "<p>pc360 turns equirectangular videos from a consumer 360-degree camera, filmed while walking through a cave, into one merged point cloud in metres. It splits each frame into a rig of perspective views for COLMAP, repairs breaks in the photogrammetric model (densification, small bridge models, joins from the camera orientation and walking velocity), and sets the scale piecewise along the route from the camera's own IMU. Further tools: chunked dense reconstruction, fly-through videos, 360-video viewers, georeferencing to a map, and evaluation against lidar and a visual-inertial SLAM baseline.</p><p>Windows 11, Python 3.11, COLMAP and FFmpeg as external programs.</p>",
+  "creators": [
+    {
+      "name": "Bundzel, Marek",
+      "affiliation": "Institute of Artificial Intelligence, Technical University of Košice",
+      "orcid": "0000-0002-1319-1243"
+    }
+  ],
+  "license": "MIT",
+  "access_right": "open",
+  "keywords": ["photogrammetry", "360 video", "cave survey", "COLMAP", "structure from motion", "IMU scale", "point cloud"],
+  "notes": "Parts of the code were written with an AI coding assistant (Claude, Anthropic) under the author's direction."
+}
