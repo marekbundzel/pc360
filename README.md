@@ -1,5 +1,7 @@
 # pc360: scaled 3D cave maps from 360° walk-through videos
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25500838.svg)](https://doi.org/10.5281/zenodo.25500838)
+
 pc360 turns ordinary 360° videos, filmed while walking through a cave with a consumer camera (Insta360), into one
 **scaled point cloud** of the whole cave, plus top-view maps, fly-through videos and a 360 video viewer synced
 with the map. Metric scale comes from the camera's own motion sensor (IMU), not from targets.
@@ -29,6 +31,7 @@ Cave locations are often protected. Nothing in this repository contains real loc
 ## Licence and citation
 
 MIT licence (see [LICENSE](LICENSE)). If you use pc360 in published work, please cite it
-(see [CITATION.cff](CITATION.cff)); a paper describing the method is in preparation.
+(see [CITATION.cff](CITATION.cff); DOI [10.5281/zenodo.25500838](https://doi.org/10.5281/zenodo.25500838) for all versions);
+a paper describing the method is in preparation.
 
 Developed with the help of an AI coding assistant (Claude, Anthropic).

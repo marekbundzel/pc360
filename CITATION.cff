@@ -8,5 +8,14 @@ authors:
     orcid: "https://orcid.org/0000-0002-1319-1243"
 license: MIT
 version: 0.2.0
+doi: 10.5281/zenodo.25500838
+repository-code: "https://github.com/marekbundzel/pc360"
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.25500838
+    description: All versions (resolves to the latest)
+  - type: doi
+    value: 10.5281/zenodo.25500839
+    description: Version 0.2.0
 date-released: 2026-12-21
 keywords: [photogrammetry, 360 video, cave survey, COLMAP, structure from motion, IMU scale, point cloud]
