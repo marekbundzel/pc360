@@ -76,6 +76,13 @@ Workspace layout (never inside the code folder you share): `data/clips/` (MP4s),
    Watch `data/work/<ws>/logs/<step>.log` (`Get-Content <log> -Wait`), not `pipeline.log`: some steps are silent
    for hours. Use `--resume` after an interruption. Cross-video vocabulary matching and the mapper take most of
    the time; the mapper runs on CPU and needs lots of RAM.
+   Add `--auto-densify` when the clips contain crawls, squeezes or fast turns: after matching, every cut between
+   consecutive frames of a clip is scored by the verified inliers of the image pairs that span it, and cuts below
+   10% of the clip's median get extra frames (±3 s at 6 fps, blur filter off; a second round doubles the rate
+   where still weak) before the mapper runs. On a test crawl clip this removed every break (error against a
+   visual-inertial track 3.6 m → 0.3-0.7 m) for about twice the images; on a plain walk it adds ~40% images and
+   changes nothing. `& $py -m pc360.auto_densify --work data/work/<ws> --dry-run` lists the weak spans of an
+   existing workspace without changing it.
 3. **Scale and level**: `& $py -m pc360.imu_warp --work data/work/<ws> --model 0 --insv data/clips/INSV --chain`
    → `exports/metric_0/<group>.ply` in metres, Z up, plus `<group>_trail.ply` and `<group>_frames.npz`.
    The scale of the photogrammetric model drifts along a long cave (we saw 7 → 21 m per model unit in one
@@ -107,6 +114,9 @@ Order of fixes, cheapest first:
 4. **In-clip break without a bridge**: `piece_warp` joins the pieces using the camera orientation on both sides
    (Studio exports are heading-locked: the camera frame drifts only ~0.2°/0.5°/0.9° over 1/3/7 s) and a
    displacement of mean velocity × gap time (tested on artificial gaps: ~0.4 m error for a 3 s gap).
+   A break can also be hidden: every frame connected, but the model bent at a weak joint (we saw 62° between two
+   consecutive frames). `piece_warp` treats a turn of more than `--break-deg` (default 5°) between consecutive
+   frames of a clip as a break and joins it the same way; the report lists it with `turn_deg`.
 5. **A short piece with a wrong scale.** Between two breaks inside one clip the mapper can make a piece of a few
    seconds with its own scale, and the IMU windows (30-60 s) are too long to fix it (in Cave B a 5 s piece came out
    six times too big and added 18 m). A visual-inertial odometry track of the same recording gives the scale of such

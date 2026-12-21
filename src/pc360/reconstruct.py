@@ -129,7 +129,7 @@ def parse_stats(text: str) -> dict[str, float]:
 
 
 def reconstruct(work: Path, s: ReconSettings, vids: list[str] | None = None, resume: bool = False,
-                before_mapper=None) -> dict:
+                before_mapper=None, stop_before_mapper: bool = False) -> dict:
     """before_mapper(resume) runs after all matching steps, e.g. to match extra image pairs."""
     from .model_io import map_preview
 
@@ -175,6 +175,11 @@ def reconstruct(work: Path, s: ReconSettings, vids: list[str] | None = None, res
 
     if before_mapper is not None:
         before_mapper(resume)
+        img_list = write_image_list(work, vids)  # the hook may have added images
+        n_images = len(img_list.read_text().split())
+    if stop_before_mapper:
+        log("stopping before the mapper (--stop-before-mapper)")
+        return {}
 
     fix = "1" if s.refine_intrinsics else "0"
     rig = "1" if s.refine_rig else "0"
@@ -260,9 +265,17 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--refine-rig", action="store_true")
     p.add_argument("--refine-intrinsics", action="store_true")
     p.add_argument("--resume", action="store_true")
+    p.add_argument("--auto-densify", action="store_true",
+                   help="before the mapper, add frames where a clip's frames are weakly linked (pc360.auto_densify)")
+    p.add_argument("--stop-before-mapper", action="store_true")
     a = vars(p.parse_args(argv))
     work, vids, resume = a.pop("work"), a.pop("vids"), a.pop("resume")
-    reconstruct(work, ReconSettings(**a), vids, resume)
+    auto, stop = a.pop("auto_densify"), a.pop("stop_before_mapper")
+    hook = None
+    if auto:
+        from .auto_densify import run as auto_run
+        hook = lambda r: auto_run(work, max_features=a["max_features"], resume=r)  # noqa: E731
+    reconstruct(work, ReconSettings(**a), vids, resume, before_mapper=hook, stop_before_mapper=stop)
     return 0
 
 

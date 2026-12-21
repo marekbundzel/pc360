@@ -16,6 +16,8 @@ twisted. Here every piece gets its own rotation first:
   mapper gives a short piece its own scale that the IMU windows cannot resolve (seen in a test cave: a 5 s piece between
   two breaks ran at 4 m/s, i.e. ~18 m too long).
 * Other breaks keep a weak "same place" link; their components are only levelled on their own.
+* Hidden breaks (--break-deg): the positions stay connected but the camera frame jumps between consecutive frames of
+  a clip (the mapper bent the model at a weak joint; seen in an auto-densified crawl clip of a test cave, 62 deg in 1 s). Joined as above.
 
 Then, as imu_warp: local IMU scale per frame, least squares on frame-to-frame offsets, points follow
 the frame that observes them most.
@@ -138,6 +140,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--window", type=float, default=60.0)
     ap.add_argument("--link-steps", type=float, default=3.0)
     ap.add_argument("--break-steps", type=float, default=20.0)
+    ap.add_argument("--break-deg", type=float, default=5.0,
+                    help="in-clip break also where the camera frame turns more than this between consecutive frames "
+                         "(exports are heading-locked: a jump means the mapper bent the model at a weak joint); 0 = off")
     ap.add_argument("--out", default="pieces")
     ap.add_argument("--scale-mode", choices=["window", "global", "none"], default="window",
                     help="ablation: per-window IMU scale (default), one median scale, or none (model units)")
@@ -194,6 +199,10 @@ def main(argv: list[str] | None = None) -> int:
     steps = np.linalg.norm(C[ej] - C[ei], axis=1)
     med = np.median(steps)
     brk = steps > a.break_steps * med
+    # hidden breaks: the positions stay connected but the model is bent (rotation jump between consecutive frames)
+    turn = np.degrees(np.arccos(np.clip((np.einsum("nij,nij->n", W[ei], W[ej]) - 1) / 2, -1, 1)))
+    rot_brk = (clip_of[ei] == clip_of[ej]) & (turn > a.break_deg) & ~brk if a.break_deg > 0 else np.zeros_like(brk)
+    brk = brk | rot_brk
     parent = np.arange(n)
 
     def find(x):
@@ -224,6 +233,8 @@ def main(argv: list[str] | None = None) -> int:
         info = {"from": f"{keys[i][0]} frame {keys[i][1]}", "to": f"{keys[j][0]} frame {keys[j][1]}",
                 "seconds": round(float(T[j] - T[i]), 2) if same_clip else None,
                 "model_gap_steps": round(float(steps[e] / med))}
+        if rot_brk[e]:
+            info["turn_deg"] = round(float(turn[e]), 1)
         if same_clip and not a.no_inclip_join:
             A, B = side_frames(i, True), side_frames(j, False)
             Q = mean_rot(W[A]) @ mean_rot(W[B]).T            # world_from_eq same on both sides

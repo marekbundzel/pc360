@@ -77,6 +77,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--chain", type=float, default=0.0, metavar="SECONDS",
                    help="clips are one pass in name order: also match the last SECONDS of each clip "
                         "with the first SECONDS of the next one (0 = off)")
+    p.add_argument("--auto-densify", action="store_true",
+                   help="before the mapper, add frames where a clip's frames are weakly linked (pc360.auto_densify)")
     a = p.parse_args(argv)
 
     t0 = time.time()
@@ -114,15 +116,17 @@ def main(argv: list[str] | None = None) -> int:
     log(f"preprocessing finished after {(time.time() - t0) / 60:.0f} min")
 
     rs = ReconSettings(mapper=a.mapper, max_features=a.max_features, vocab_tree=a.vocab_tree or None)
-    hook = None
-    if a.chain > 0:
-        from .densify import chain_pairs, match_pairs
-        names = [v.name for v in videos if v.name not in failed]
+    names = [v.name for v in videos if v.name not in failed]
 
-        def hook(resume: bool) -> None:
+    def hook(resume: bool) -> None:
+        if a.chain > 0:
+            from .densify import chain_pairs, match_pairs
             pairs = chain_pairs(a.work, a.clips, names, a.chain)
             if pairs:
                 match_pairs(a.work, pairs, "chain", resume)
+        if a.auto_densify:
+            from .auto_densify import run as auto_run
+            auto_run(a.work, max_features=a.max_features, resume=resume)
     rep = reconstruct(a.work, rs, resume=a.resume, before_mapper=hook)
     log(f"ALL DONE after {(time.time() - t0) / 3600:.1f} h; {len(rep['models'])} model(s), "
         f"largest {rep['registered_fraction']:.0%} of images. Point clouds in {a.work / 'exports'}, "
